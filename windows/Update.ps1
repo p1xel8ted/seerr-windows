@@ -1,65 +1,69 @@
 # Pull the latest Seerr code and apply it to this install.
 #
 # Updates the develop mirror from upstream, merges it into the windows
-# branch, rebuilds, and restarts the service. Stops safely (rolling the
-# merge back) if anything conflicts, so a bad update never leaves you
-# half-applied. Run from an elevated PowerShell if you want it to restart
-# the service for you.
+# branch, rebuilds, and restarts the service. It stays on the windows
+# branch the whole time and rolls back a failed merge, so a bad update
+# never leaves you half-applied or with the windows files missing.
+# Run from an elevated PowerShell if you want it to restart the service.
 
 . (Join-Path $PSScriptRoot '_env.ps1')
 
-# Let us check git exit codes by hand instead of having them throw.
-$PSNativeCommandUseErrorActionPreference = $false
+# git writes normal progress to stderr ("From github...", "Everything
+# up-to-date"), which would otherwise be turned into a fatal error here.
+# Capture every git call so only the real exit code decides success.
+$ErrorActionPreference = 'Continue'
+
+function Invoke-RepoGit {
+    param([Parameter(Mandatory, ValueFromRemainingArguments)] [string[]] $GitArgs)
+    $output = & git @GitArgs 2>&1 | Out-String
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $output.TrimEnd() }
+}
 
 Push-Location $SeerrRoot
 try {
-    # Refuse to run on a dirty tree - a merge could clobber your edits.
-    $dirty = git status --porcelain
-    if ($dirty) {
-        throw "You have uncommitted changes. Commit or stash them first:`n$dirty"
+    if ((Invoke-RepoGit status --porcelain).Output) {
+        throw "You have uncommitted changes. Commit or stash them first."
     }
 
-    # Make sure we know where upstream Seerr is.
-    if ((git remote) -notcontains 'upstream') {
-        git remote add upstream https://github.com/seerr-team/seerr.git
+    # Work on the windows branch.
+    if ((Invoke-RepoGit rev-parse --abbrev-ref HEAD).Output -ne 'windows') {
+        $r = Invoke-RepoGit checkout windows
+        if ($r.Code) { throw "Could not switch to the windows branch.`n$($r.Output)" }
     }
 
-    Write-Host "Fetching upstream Seerr..."
-    git fetch upstream
-    if ($LASTEXITCODE) { throw "git fetch upstream failed (offline?)." }
-    git fetch origin 2>$null
-
-    # Bring develop up to upstream. Fast-forward only: develop is meant to
-    # be a clean mirror, so if it can't fast-forward something is off.
-    git checkout develop
-    if ($LASTEXITCODE) { throw "Could not switch to develop." }
-    git merge --ff-only upstream/develop
-    if ($LASTEXITCODE) {
-        throw "develop has diverged from upstream and won't fast-forward. Sort it out by hand."
+    # Make sure upstream Seerr is wired up.
+    if ((Invoke-RepoGit remote).Output -notmatch 'upstream') {
+        Invoke-RepoGit remote add upstream https://github.com/seerr-team/seerr.git | Out-Null
     }
-    git push origin develop 2>$null
 
-    # Fold the updates into the runnable windows branch.
-    git checkout windows
-    if ($LASTEXITCODE) { throw "Could not switch to windows." }
-    $before = git rev-parse HEAD
-    git merge --no-edit develop
-    if ($LASTEXITCODE) {
-        git merge --abort
-        throw "Update hit a merge conflict and was rolled back. Upstream changed files the Windows layer also touches. Resolve it manually."
+    # Bring the develop mirror up to upstream without checking it out.
+    # Fast-forward only: develop is meant to track upstream exactly.
+    Write-Host "Fetching latest Seerr..."
+    $r = Invoke-RepoGit fetch upstream develop:develop
+    if ($r.Code) {
+        throw "develop won't fast-forward to upstream (it has diverged). Sort it out by hand.`n$($r.Output)"
     }
-    $after = git rev-parse HEAD
+    Invoke-RepoGit push origin develop | Out-Null
+
+    # Merge the updates into windows (we are already on it).
+    $before = (Invoke-RepoGit rev-parse HEAD).Output
+    Write-Host "Merging updates into the windows branch..."
+    $r = Invoke-RepoGit merge --no-edit develop
+    if ($r.Code) {
+        Invoke-RepoGit merge --abort | Out-Null
+        throw "Update hit a merge conflict and was rolled back. Upstream changed files the Windows layer also touches. Resolve it by hand.`n$($r.Output)"
+    }
+    $after = (Invoke-RepoGit rev-parse HEAD).Output
 
     if ($before -eq $after) {
         Write-Host "Already up to date. Nothing to build."
         return
     }
 
-    Write-Host "Pulled in new Seerr changes. Rebuilding..."
-    git push origin windows 2>$null
+    Write-Host "Pulled in new changes. Rebuilding..."
+    Invoke-RepoGit push origin windows | Out-Null
     & (Join-Path $WindowsDir 'build.ps1')
 
-    # Swap the running service over to the new build.
     if (Get-Service $ServiceName -ErrorAction SilentlyContinue) {
         try {
             Restart-Service $ServiceName -ErrorAction Stop
