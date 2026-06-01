@@ -41,14 +41,16 @@ Other scripts (see `windows/README.md` for the full table):
 
 ```powershell
 .\windows\build.ps1                  # fetch Node if missing, install deps, build (re-run after a pull)
+.\windows\Update.ps1                 # pull latest Seerr, merge, rebuild, restart service (elevated)
 .\windows\run.ps1                    # foreground run, no service, for testing (Ctrl+C to stop)
 .\windows\Install-SeerrService.ps1   # register + start the NSSM service (elevated)
 .\windows\Uninstall-SeerrService.ps1 # stop + remove the service, leaves data alone (elevated)
 ```
 
 Manage the service with normal Windows commands: `Get-Service Seerr`,
-`Restart-Service Seerr`, `Stop-Service Seerr`. After changing app code, rebuild
-then restart: `.\windows\build.ps1; Restart-Service Seerr`.
+`Restart-Service Seerr`, `Stop-Service Seerr`. After changing app code by hand,
+rebuild then restart: `.\windows\build.ps1; Restart-Service Seerr`. To pull
+upstream Seerr updates, use `.\windows\Update.ps1` (see Git below).
 
 `windows/_env.ps1` is the single source of truth for paths (bundled node, data
 dir, service name, port). The other scripts dot-source it. Override the port with
@@ -120,10 +122,23 @@ setup; removing the service does not touch it.
   `config/` and `node_modules/` from sync, or move the repo to a non-synced disk,
   if that matters.
 
-## Git
+## Git: branch model and updates
 
-This is a clean fork: `origin` is your own repo, with no upstream remote wired in
-by default. To pull new Seerr changes, add `upstream`
-(`https://github.com/seerr-team/seerr.git`), fetch, and merge the relevant branch,
-then rebuild and restart the service. Expect conflicts only if upstream touched
-the same files, which for the additive `windows/` layer should be rare.
+This is a real GitHub fork of `seerr-team/seerr`, with two branches:
+
+- `windows` (the default branch, and what this machine runs): upstream code plus
+  the additive `windows/` layer. All Windows work goes here.
+- `develop`: a clean mirror of upstream, kept so it always fast-forwards. Do not
+  commit the Windows layer onto it.
+
+Remotes: `origin` is your fork, `upstream` is `seerr-team/seerr`.
+
+To pull new Seerr releases, run `.\windows\Update.ps1` (elevated). It updates the
+`develop` mirror from upstream in place (never checks it out, so the Windows layer
+is never removed from disk), merges `develop` into `windows`, rebuilds, and
+restarts the service. It only rebuilds when something changed, and if a merge ever
+conflicts it runs `git merge --abort` and stops rather than leaving a half-applied
+state. Conflicts should be rare since the layer only adds files.
+
+The manual equivalent: `git fetch upstream develop:develop`, then on `windows`
+`git merge develop`, then `.\windows\build.ps1; Restart-Service Seerr`.
