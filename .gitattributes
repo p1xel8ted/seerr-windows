@@ -24,6 +24,7 @@
 *.woff binary
 *.pyc binary
 *.pdf binary
+*.exe binary
 
 #
 ## Theses files/directories should be excluded from git archives

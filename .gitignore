@@ -79,3 +79,8 @@ config/cache
 
 # Docker compose
 compose.override.yaml
+
+# Windows native runner: bundled Node is re-downloaded by build.ps1
+windows/node-v22/
+windows/*.zip
+windows/nssm-tmp/
