@@ -15,6 +15,7 @@ That folder is not committed to git - `build.ps1` fetches it automatically.
 |---|---|
 | `setup.ps1` | One command: install + build + register service + open browser. Run elevated. |
 | `build.ps1` | Fetch Node if needed, install dependencies, build. Re-run after pulling new Seerr code. |
+| `Update.ps1` | Pull the latest Seerr, merge it in, rebuild, restart the service. Run elevated. |
 | `Get-Node.ps1` | Download the portable Node 22 runtime. Called by `build.ps1`; rarely run directly. |
 | `run.ps1` | Run in the foreground (no service). Good for testing. Ctrl+C stops it. |
 | `Install-SeerrService.ps1` | Register + start the Windows service. Run elevated. |
@@ -71,8 +72,9 @@ e.g. `$env:SEERR_PORT = "5056"` then `.\windows\Install-SeerrService.ps1`.
   wasteful and can occasionally conflict. If that bothers you, exclude
   `config\` (and `node_modules\`) from ProtonDrive sync, or move the whole
   Seerr folder to a non-synced disk.
-- After updating Seerr's code (`git pull`), re-run `.\windows\build.ps1`
-  and restart the service: `Restart-Service Seerr`.
+- To update to the latest Seerr, run `.\windows\Update.ps1` (elevated). It
+  pulls upstream, merges it in, rebuilds, and restarts the service, and
+  rolls back safely if a merge ever conflicts.
 
 ## Updating the bundled Node
 
